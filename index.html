@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador EFRATA - Folha & Pró-Labore</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        :root { --primary: #1e3a8a; --secondary: #d4af37; --bg: #f4f4f9; }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); margin: 0; padding: 10px; }
+        .container { max-width: 900px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); border-top: 10px solid var(--primary); }
+        header { text-align: center; margin-bottom: 25px; border-bottom: 2px solid #eee; padding-bottom: 15px; }
+        header h1 { color: var(--primary); margin: 0; font-size: clamp(20px, 5vw, 26px); text-transform: uppercase; }
+        header p { color: var(--secondary); font-weight: bold; margin: 5px 0; font-size: 14px; }
+        .input-box { background: #f8fafc; padding: 20px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 20px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        label { display: block; font-weight: bold; color: var(--primary); margin-bottom: 8px; font-size: 14px; }
+        input, select { width: 100%; padding: 12px; border: 2px solid #cbd5e1; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        .btn-group { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
+        button { flex: 1; padding: 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; text-transform: uppercase; transition: 0.3s; font-size: 13px; }
+        .btn-calc { background: var(--primary); color: white; }
+        .btn-pdf { background: #be123c; color: white; }
+        .btn-excel { background: #15803d; color: white; }
+        button:hover { opacity: 0.9; transform: translateY(-2px); }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 14px; }
+        th { background: var(--primary); color: white; padding: 12px; text-align: left; border: 1px solid #ddd; }
+        td { padding: 12px; border: 1px solid #ddd; }
+        .highlight { background: #f0f9ff; font-weight: bold; }
+        .economy { background: #f0fdf4; color: #166534; font-weight: bold; }
+        .memory-box { margin-top: 20px; padding: 20px; background: #fffbeb; border: 1px solid #fef3c7; border-radius: 8px; color: #92400e; font-size: 13px; line-height: 1.6; }
+        @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>EFRATA CONTABILIDADE</h1>
+        <p>Simulador Unificado: Folha & Pró-Labore (Lei 15.270/2025)</p>
+    </header>
+
+    <div class="input-box">
+        <div class="grid">
+            <div>
+                <label>Tipo de Cálculo</label>
+                <select id="tipoCalculo">
+                    <option value="folha">Folha de Pagamento (CLT)</option>
+                    <option value="prolabore">Pró-Labore (Sócio)</option>
+                </select>
+            </div>
+            <div>
+                <label>Rendimento Bruto (R$)</label>
+                <input type="number" id="valorBruto" value="6000" step="0.01">
+            </div>
+        </div>
+    </div>
+
+    <div class="btn-group">
+        <button class="btn-calc" onclick="calcular()">Calcular Comparativo</button>
+        <button class="btn-pdf" onclick="exportarPDF()">Gerar PDF</button>
+        <button class="btn-excel" onclick="exportarExcel()">Exportar Excel</button>
+    </div>
+
+    <div id="resultadoArea" style="display:none;">
+        <table id="tabelaResultados">
+            <thead>
+                <tr>
+                    <th>Item de Apuração</th>
+                    <th>Cenário 2025</th>
+                    <th>Cenário 2026</th>
+                </tr>
+            </thead>
+            <tbody id="corpoTabela"></tbody>
+        </table>
+        <div class="memory-box" id="memoriaCalculo"></div>
+    </div>
+</div>
+
+<script>
+    let dados = {};
+
+    function calcularINSS(valor, tipo) {
+        const teto = 7786.02; // Base Jan/2025
+        if (tipo === 'prolabore') {
+            return Math.min(valor, teto) * 0.11;
+        } else {
+            // Tabela Progressiva INSS Folha 2025
+            let inss = 0;
+            const v = Math.min(valor, teto);
+            if (v <= 1412.00) inss = v * 0.075;
+            else if (v <= 2666.68) inss = (v * 0.09) - 21.18;
+            else if (v <= 4000.03) inss = (v * 0.12) - 101.18;
+            else inss = (v * 0.14) - 181.18;
+            return inss;
+        }
+    }
+
+    function calcularIRPFBase(base) {
+        if (base <= 2428.80) return 0;
+        if (base <= 2826.65) return (base * 0.075) - 182.16;
+        if (base <= 3751.05) return (base * 0.15) - 394.16;
+        if (base <= 4664.68) return (base * 0.225) - 675.49;
+        return (base * 0.275) - 908.73;
+    }
+
+    function calcular() {
+        const bruto = parseFloat(document.getElementById('valorBruto').value);
+        const tipo = document.getElementById('tipoCalculo').value;
+        if (!bruto) return;
+
+        const inss = calcularINSS(bruto, tipo);
+        const baseIR = bruto - inss;
+        const irBruto = calcularIRPFBase(baseIR);
+
+        let redutor = 0;
+        if (bruto <= 5000) redutor = irBruto;
+        else if (bruto <= 7350) redutor = 978.62 - (0.133145 * bruto);
+
+        const irFinal25 = irBruto;
+        const irFinal26 = Math.max(0, irBruto - redutor);
+        const economia = irFinal25 - irFinal26;
+
+        dados = { bruto, tipo, inss, baseIR, irBruto, redutor, irFinal25, irFinal26, economia };
+
+        document.getElementById('resultadoArea').style.display = 'block';
+        document.getElementById('corpoTabela').innerHTML = `
+            <tr><td>Rendimento Bruto (${tipo.toUpperCase()})</td><td>R$ ${bruto.toFixed(2)}</td><td>R$ ${bruto.toFixed(2)}</td></tr>
+            <tr><td>INSS Descontado</td><td>R$ ${inss.toFixed(2)}</td><td>R$ ${inss.toFixed(2)}</td></tr>
+            <tr><td>Base de Cálculo IRPF</td><td>R$ ${baseIR.toFixed(2)}</td><td>R$ ${baseIR.toFixed(2)}</td></tr>
+            <tr><td>IR s/ Tabela Progressiva</td><td>R$ ${irBruto.toFixed(2)}</td><td>R$ ${irBruto.toFixed(2)}</td></tr>
+            <tr style="color: #b45309"><td>Redutor Lei 15.270/2025</td><td>-</td><td>- R$ ${redutor.toFixed(2)}</td></tr>
+            <tr class="highlight"><td>IR Final Retido</td><td>R$ ${irFinal25.toFixed(2)}</td><td>R$ ${irFinal26.toFixed(2)}</td></tr>
+            <tr class="highlight"><td>Rendimento Líquido</td><td>R$ ${(bruto - inss - irFinal25).toFixed(2)}</td><td>R$ ${(bruto - inss - irFinal26).toFixed(2)}</td></tr>
+            <tr class="economy"><td>Economia Mensal</td><td>-</td><td>R$ ${economia.toFixed(2)}</td></tr>
+            <tr class="economy"><td>Economia Anual</td><td>-</td><td>R$ ${(economia * 12).toFixed(2)}</td></tr>
+        `;
+
+        document.getElementById('memoriaCalculo').innerHTML = `
+            <strong>MEMÓRIA TÉCNICA (EFRATA):</strong><br>
+            • Tipo: ${tipo === 'folha' ? 'Folha CLT (Tabela Progressiva INSS)' : 'Pró-Labore (11% INSS)'}.<br>
+            • INSS: R$ ${inss.toFixed(2)} | Base IRPF: R$ ${baseIR.toFixed(2)}.<br>
+            • Redutor 2026: R$ ${redutor.toFixed(2)} (Fórmula: 978,62 - (0,133145 x Bruto)).<br>
+            • Resultado: Economia real de R$ ${economia.toFixed(2)} no mês.
+        `;
+    }
+
+    function exportarExcel() {
+        if (!dados.bruto) return;
+        let csv = "Item;Cenario 2025;Cenario 2026\n";
+        csv += `Bruto (${dados.tipo});${dados.bruto};${dados.bruto}\n`;
+        csv += `INSS;${dados.inss.toFixed(2)};${dados.inss.toFixed(2)}\n`;
+        csv += `IR Final;${dados.irFinal25.toFixed(2)};${dados.irFinal26.toFixed(2)}\n`;
+        csv += `Economia;0;${dados.economia.toFixed(2)}\n`;
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Simulacao_Efrata.csv";
+        link.click();
+    }
+
+    function exportarPDF() {
+        if (!dados.bruto) return;
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.setFontSize(18); doc.setTextColor(30, 58, 138);
+        doc.text("EFRATA CONTABILIDADE", 105, 20, { align: "center" });
+        doc.autoTable({
+            startY: 35,
+            head: [['Descrição', 'Regra 2025', 'Regra 2026']],
+            body: [
+                ['Rendimento Bruto', `R$ ${dados.bruto.toFixed(2)}`, `R$ ${dados.bruto.toFixed(2)}`],
+                ['INSS', `R$ ${dados.inss.toFixed(2)}`, `R$ ${dados.inss.toFixed(2)}`],
+                ['IR Final', `R$ ${dados.irFinal25.toFixed(2)}`, `R$ ${dados.irFinal26.toFixed(2)}`],
+                ['Economia Mensal', '-', `R$ ${dados.economia.toFixed(2)}`]
+            ],
+            headStyles: { fillColor: [30, 58, 138] }
+        });
+        doc.save("Relatorio_Efrata.pdf");
+    }
+</script>
+</body>
+</html>
